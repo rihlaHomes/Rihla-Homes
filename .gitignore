@@ -1,0 +1,18 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+*.egg-info/
+
+# Raw unredacted scrapes (may contain PII - never commit to GitHub!)
+data/raw/
+
+# Logs & local temp files
+*.log
+.env
+.DS_Store
+Thumbs.db
+
