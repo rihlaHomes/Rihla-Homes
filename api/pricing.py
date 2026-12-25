@@ -101,19 +101,35 @@ def evaluate_verdict(
 
 
 def pick_sample_sources(listings: list[dict[str, Any]], limit: int = 5) -> list[SampleSource]:
-    samples: list[SampleSource] = []
-    for row in listings[:limit]:
-        samples.append(
-            SampleSource(
-                source=row.get("source") or "unknown",
-                url=row.get("url"),
-                date=row.get("listing_date"),
-                rent_etb=float(row["asking_rent_etb"]),
-                neighborhood=row.get("neighborhood"),
-                bedrooms=row.get("bedrooms"),
-            )
+    """Pick up to limit sample sources, prioritizing distinct sources first."""
+    chosen: list[dict[str, Any]] = []
+    seen_sources: set[str] = set()
+    remainder: list[dict[str, Any]] = []
+
+    for row in listings:
+        src = str(row.get("source") or "unknown").strip()
+        if src not in seen_sources and len(chosen) < limit:
+            seen_sources.add(src)
+            chosen.append(row)
+        else:
+            remainder.append(row)
+
+    for row in remainder:
+        if len(chosen) >= limit:
+            break
+        chosen.append(row)
+
+    return [
+        SampleSource(
+            source=row.get("source") or "unknown",
+            url=row.get("url"),
+            date=row.get("listing_date"),
+            rent_etb=float(row["asking_rent_etb"]),
+            neighborhood=row.get("neighborhood"),
+            bedrooms=row.get("bedrooms"),
         )
-    return samples
+        for row in chosen
+    ]
 
 
 def build_neighborhood_stats(listings: list[dict[str, Any]]) -> list[NeighborhoodStat]:
