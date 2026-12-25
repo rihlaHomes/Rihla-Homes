@@ -44,7 +44,7 @@ def normalize_row(raw: dict[str, Any]) -> dict[str, Any] | None:
 
     # Extract missing structured fields from cleaned_text / raw_text when needed
     text = str(raw.get("cleaned_text") or raw.get("raw_text") or "")
-    extracted = extract_property_fields(text) if text else {}
+    extracted = extract_property_fields(text, use_ai=False) if text else {}
 
     dedup_id = str(raw.get("dedup_group_id") or "").strip()
 

@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: rentscope-api
+    env: python
+    plan: free
+    buildCommand: pip install -r api/requirements.txt -r extract/requirements.txt && python -m api.load_data data/clean/listings_clean.csv
+    startCommand: uvicorn api.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9

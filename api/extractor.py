@@ -1,13 +1,17 @@
-"""Fallback English/Amharic rule-based field extractor for RentScope.
+"""Property field extractor for RentScope.
 
-Member B (AI Engineer) can swap `extract_property_fields` with her LLM extractor
-as long as it returns the same dictionary keys and uses `None` for missing fields.
+Uses Member B's AI extraction module (`extract.extract_listing`) when available,
+and falls back to the built-in English/Amharic rule-based parser if `extract`
+is unavailable or fails (ensuring reliable failure recovery).
 """
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 # Common Addis Ababa neighborhoods (English + Amharic aliases)
 NEIGHBORHOOD_MAP: dict[str, str] = {
@@ -49,24 +53,40 @@ PROPERTY_TYPE_PATTERNS: list[tuple[str, str]] = [
     (r"\b(?:apartment|apt|flat)\b|አፓርታማ", "apartment"),
 ]
 
+TARGET_FIELDS = (
+    "property_type",
+    "neighborhood",
+    "city",
+    "bedrooms",
+    "bathrooms",
+    "furnishing_status",
+    "asking_rent_etb",
+)
+
 
 def _extract_rent_etb(text: str) -> float | None:
-    lower = text.lower().replace(",", "")
-    # e.g. "45k", "45.5k"
+    # Handle European/Amharic decimal comma like "0,045 million" -> "0.045 million"
+    normalized = re.sub(r"(\d),(\d{1,3})\s*(million|m|ሚሊዮን)", r"\1.\2 \3", text.lower())
+    lower = normalized.replace(",", "")
+
+    m = re.search(r"\b(\d+(?:\.\d+)?)\s*(?:million|ሚሊዮን|m)\b", lower)
+    if m:
+        val = float(m.group(1)) * 1_000_000
+        if 2000 <= val <= 5_000_000:
+            return val
+
     m = re.search(r"\b(\d+(?:\.\d+)?)\s*k\b", lower)
     if m:
         val = float(m.group(1)) * 1000
         if 2000 <= val <= 5_000_000:
             return val
 
-    # e.g. "45000 birr", "45000 etb", "45000 ብር"
     m = re.search(r"\b(\d{4,7}(?:\.\d+)?)\s*(?:etb|birr|ብር)\b", lower)
     if m:
         val = float(m.group(1))
         if 2000 <= val <= 5_000_000:
             return val
 
-    # Standalone realistic monthly rent number (avoid phone numbers like 09...)
     for m in re.finditer(r"(?<!\d)(\d{4,6})(?!\d)", lower):
         num = m.group(1)
         if num.startswith("0"):
@@ -110,11 +130,7 @@ def _extract_furnishing(text: str) -> str | None:
     return None
 
 
-def extract_property_fields(raw_text: str) -> dict[str, Any]:
-    """Extract structured listing fields from raw English/Amharic text.
-
-    Returns None for any field that is not clearly present — never guesses.
-    """
+def _regex_extract(raw_text: str) -> dict[str, Any]:
     text = (raw_text or "").strip()
     lower = text.lower()
 
@@ -139,3 +155,50 @@ def extract_property_fields(raw_text: str) -> dict[str, Any]:
         "furnishing_status": _extract_furnishing(text),
         "asking_rent_etb": _extract_rent_etb(text),
     }
+
+
+def _coerce_ai_result(result: Any) -> dict[str, Any]:
+    """Normalize ExtractionResult or ExtractedProperty into the 7-field dict."""
+    for attr in ("property", "extracted", "data"):
+        inner = getattr(result, attr, None)
+        if inner is not None:
+            result = inner
+            break
+
+    if hasattr(result, "model_dump"):
+        raw_dict = result.model_dump()
+    elif isinstance(result, dict):
+        raw_dict = result
+    else:
+        raw_dict = {k: getattr(result, k, None) for k in TARGET_FIELDS}
+
+    return {k: raw_dict.get(k) for k in TARGET_FIELDS}
+
+
+def extract_property_fields(raw_text: str, use_ai: bool = True) -> dict[str, Any]:
+    """Extract structured listing fields from raw English/Amharic text.
+
+    Uses Member B's `extract.extract_listing` when `use_ai=True` and available,
+    falling back to `_regex_extract` on any error. Never guesses missing fields.
+    """
+    text = (raw_text or "").strip()
+    if not text:
+        return {k: None for k in TARGET_FIELDS}
+
+    if use_ai:
+        try:
+            from extract import extract_listing  # type: ignore[import-not-found]
+
+            ai_res = extract_listing(text)
+            parsed = _coerce_ai_result(ai_res)
+            # Fill any fields the AI missed (e.g. "0.045 million ETB") using the regex parser
+            fallback = _regex_extract(text)
+            for key in TARGET_FIELDS:
+                if parsed.get(key) is None and fallback.get(key) is not None:
+                    parsed[key] = fallback[key]
+            if any(v is not None for v in parsed.values()):
+                return parsed
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("AI extractor unavailable/failed (%s); using regex fallback.", exc)
+
+    return _regex_extract(text)
