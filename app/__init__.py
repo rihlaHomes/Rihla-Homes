@@ -1,0 +1,1 @@
+"""RentScope Telegram bot package."""
