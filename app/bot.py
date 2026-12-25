@@ -10,6 +10,7 @@ import logging
 import sys
 from typing import Optional
 
+from telegram import BotCommand
 from telegram.error import InvalidToken, TelegramError
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, MessageHandler, filters
 
@@ -49,6 +50,18 @@ def build_application(
     settings.validate_for_polling()
     service = analysis_service or create_analysis_service(settings)
 
+    async def _on_startup(application: Application) -> None:
+        try:
+            await application.bot.set_my_commands(
+                [
+                    BotCommand("start", "Open RentScope menu & welcome"),
+                    BotCommand("help", "How to search homes & check prices"),
+                    BotCommand("about", "About RentScope"),
+                ]
+            )
+        except TelegramError as exc:
+            logger.warning("Could not register Telegram menu commands: %s", exc)
+
     async def _on_shutdown(application: Application) -> None:
         active_service: Optional[RentAnalysisService] = application.bot_data.get(
             "analysis_service"
@@ -59,6 +72,7 @@ def build_application(
     application = (
         Application.builder()
         .token(settings.telegram_bot_token)
+        .post_init(_on_startup)
         .post_shutdown(_on_shutdown)
         .build()
     )
