@@ -105,11 +105,67 @@ async def test_real_service_parses_valid_response_and_sends_contract_payload() -
     assert captured["method"] == "POST"
     assert captured["path"] == "/api/v1/analyze"
     assert captured["body"] == {
-        "text": "2BR apartment in Bole, 30k ETB",
-        "channel": "telegram",
+        "raw_text": "2BR apartment in Bole, 30k ETB",
     }
     assert result.verdict == Verdict.FAIR_PRICE
     assert result.market_stats.median_rent_etb == 29000
+    assert result.is_mock is False
+
+
+async def test_real_service_parses_integrated_team_backend_schema() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "verdict": "Good Deal",
+                "extracted": {
+                    "property_type": "apartment",
+                    "neighborhood": "Bole",
+                    "city": "Addis Ababa",
+                    "bedrooms": 2,
+                    "bathrooms": 2,
+                    "furnishing_status": "furnished",
+                    "asking_rent_etb": 25000,
+                },
+                "stats": {
+                    "sample_count": 24,
+                    "median_etb": 32000,
+                    "p25_etb": 27000,
+                    "p75_etb": 38000,
+                    "min_etb": 20000,
+                    "max_etb": 50000,
+                    "confidence": "high",
+                },
+                "explanation": "25,000 ETB is below the 25th percentile.",
+                "diff_percent": -21.9,
+                "sources": [
+                    {
+                        "source": "jiji_et",
+                        "url": "https://jiji.com.et/item/123",
+                        "date": "2026-12-20",
+                        "rent_etb": 30000,
+                        "neighborhood": "Bole",
+                        "bedrooms": 2,
+                    }
+                ],
+            },
+        )
+
+    async with httpx.AsyncClient(
+        base_url="http://backend.test", transport=httpx.MockTransport(handler)
+    ) as client:
+        service = RealRentAnalysisService("http://backend.test", client=client)
+        result = await service.analyze_advertisement("2BR apartment in Bole, 25k ETB")
+
+    assert result.verdict == Verdict.GOOD_DEAL
+    assert result.property.neighborhood == "Bole"
+    assert result.property.asking_rent_etb == 25000
+    assert result.market_stats.comparable_count == 24
+    assert result.market_stats.median_rent_etb == 32000
+    assert result.market_stats.percentile_25_etb == 27000
+    assert result.market_stats.percentile_75_etb == 38000
+    assert result.confidence == "High"
+    assert result.sources == ["jiji_et — 30,000 ETB (https://jiji.com.et/item/123)"]
     assert result.is_mock is False
 
 

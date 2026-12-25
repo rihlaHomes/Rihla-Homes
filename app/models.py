@@ -8,9 +8,9 @@ proposed contract to align with the backend and AI extraction developers.
 from __future__ import annotations
 
 from enum import Enum
-from typing import Optional
+from typing import Any, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class Verdict(str, Enum):
@@ -43,8 +43,7 @@ class AnalyzeRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    text: str = Field(..., min_length=1, description="Sanitized rental advertisement text.")
-    channel: str = Field(default="telegram", description="Source interface identifier.")
+    raw_text: str = Field(..., min_length=1, description="Sanitized rental advertisement text.")
 
 
 class PropertyDetails(BaseModel):
@@ -108,6 +107,48 @@ class AnalysisResult(BaseModel):
     sources: list[str] = Field(default_factory=list)
     is_mock: bool = False
 
+    @model_validator(mode="before")
+    @classmethod
+    def _adapt_team_backend_schema(cls, data: object) -> object:
+        """Normalize both the integrated backend schema and the original proposal."""
+        if not isinstance(data, dict):
+            return data
+
+        normalized: dict[str, Any] = dict(data)
+
+        if "property" not in normalized and "extracted" in normalized:
+            normalized["property"] = normalized["extracted"]
+
+        if "market_stats" not in normalized and isinstance(normalized.get("stats"), dict):
+            stats = normalized["stats"]
+            normalized["market_stats"] = {
+                "median_rent_etb": stats.get("median_etb"),
+                "percentile_25_etb": stats.get("p25_etb"),
+                "percentile_75_etb": stats.get("p75_etb"),
+                "comparable_count": stats.get("sample_count"),
+                "currency": stats.get("currency", "ETB"),
+                "sample_period": stats.get("sample_period"),
+            }
+            if "confidence" not in normalized and isinstance(stats.get("confidence"), str):
+                normalized["confidence"] = stats["confidence"].strip().capitalize()
+
+        raw_sources = normalized.get("sources")
+        if isinstance(raw_sources, list):
+            formatted_sources: list[str] = []
+            for item in raw_sources:
+                if isinstance(item, str):
+                    if item.strip():
+                        formatted_sources.append(item.strip())
+                elif isinstance(item, dict):
+                    formatted = _format_sample_source(item)
+                    if formatted:
+                        formatted_sources.append(formatted)
+                else:
+                    raise ValueError("Each item in sources must be a string or object.")
+            normalized["sources"] = formatted_sources
+
+        return normalized
+
     @field_validator("verdict", mode="before")
     @classmethod
     def _normalize_verdict(cls, value: object) -> Verdict:
@@ -131,3 +172,19 @@ class AnalysisResult(BaseModel):
             raise ValueError("Expected a string or null.")
         stripped = value.strip()
         return stripped or None
+
+
+def _format_sample_source(item: dict[str, Any]) -> str:
+    """Format a SampleSource object from the backend into a readable string."""
+    source_name = str(item.get("source") or "").strip()
+    rent = item.get("rent_etb")
+    url = str(item.get("url") or "").strip()
+    parts: list[str] = []
+    if source_name:
+        parts.append(source_name)
+    if isinstance(rent, (int, float)) and rent > 0:
+        parts.append(f"{int(rent):,} ETB")
+    summary = " — ".join(parts) if parts else "Comparable listing"
+    if url:
+        return f"{summary} ({url})"
+    return summary

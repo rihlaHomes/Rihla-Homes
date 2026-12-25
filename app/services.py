@@ -268,7 +268,7 @@ class RealRentAnalysisService(RentAnalysisService):
                 "Your message is empty. Please send a rental advertisement."
             )
 
-        payload = AnalyzeRequest(text=text, channel="telegram").model_dump()
+        payload = AnalyzeRequest(raw_text=text).model_dump()
 
         try:
             response = await self._client.post(self._endpoint, json=payload)
