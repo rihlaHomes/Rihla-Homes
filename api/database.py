@@ -167,3 +167,86 @@ def _clean_int(val: Any) -> int | None:
         return int(float(val))
     except (TypeError, ValueError):
         return None
+
+
+def search_listings(
+    *,
+    neighborhood: str | None = None,
+    property_type: str | None = None,
+    bedrooms: int | None = None,
+    min_bedrooms: int | None = None,
+    furnishing_status: str | None = None,
+    min_rent: float | None = None,
+    max_rent: float | None = None,
+    source: str | None = None,
+    offset: int = 0,
+    limit: int | None = None,
+    db_path: Path | None = None,
+) -> tuple[list[dict[str, Any]], int]:
+    """Search the entire listings table and return (page_rows, total_matching)."""
+    init_db(db_path)
+    clauses: list[str] = []
+    params: list[Any] = []
+
+    if neighborhood:
+        clauses.append("LOWER(neighborhood) LIKE LOWER(?)")
+        params.append(f"%{neighborhood.strip()}%")
+    if property_type:
+        clauses.append("LOWER(property_type) = LOWER(?)")
+        params.append(property_type.strip())
+    if bedrooms is not None:
+        clauses.append("bedrooms = ?")
+        params.append(bedrooms)
+    if min_bedrooms is not None:
+        clauses.append("bedrooms >= ?")
+        params.append(min_bedrooms)
+    if furnishing_status:
+        clauses.append("LOWER(furnishing_status) = LOWER(?)")
+        params.append(furnishing_status.strip())
+    if min_rent is not None:
+        clauses.append("asking_rent_etb >= ?")
+        params.append(min_rent)
+    if max_rent is not None:
+        clauses.append("asking_rent_etb <= ?")
+        params.append(max_rent)
+    if source:
+        clauses.append("LOWER(source) = LOWER(?)")
+        params.append(source.strip())
+
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    count_sql = f"SELECT COUNT(*) FROM listings {where}"
+    data_sql = f"""
+        SELECT id, property_type, neighborhood, city, bedrooms, bathrooms,
+               furnishing_status, asking_rent_etb, source, url, listing_date
+        FROM listings
+        {where}
+        ORDER BY asking_rent_etb ASC, listing_date DESC, id DESC
+    """
+    data_params = list(params)
+    if limit is not None:
+        data_sql += " LIMIT ? OFFSET ?"
+        data_params.extend([max(1, limit), max(0, offset)])
+
+    with get_connection(db_path) as conn:
+        total = int(conn.execute(count_sql, params).fetchone()[0])
+        rows = conn.execute(data_sql, data_params).fetchall()
+    return [dict(r) for r in rows], total
+
+
+def fetch_listing_by_id(
+    listing_id: int,
+    db_path: Path | None = None,
+) -> dict[str, Any] | None:
+    """Fetch one listing record by primary key ID."""
+    init_db(db_path)
+    with get_connection(db_path) as conn:
+        row = conn.execute(
+            """
+            SELECT id, property_type, neighborhood, city, bedrooms, bathrooms,
+                   furnishing_status, asking_rent_etb, source, url, listing_date
+            FROM listings
+            WHERE id = ?
+            """,
+            (listing_id,),
+        ).fetchone()
+    return dict(row) if row is not None else None

@@ -77,3 +77,34 @@ class DealItem(BaseModel):
     source: str
     url: Optional[str] = None
     date: Optional[str] = None
+
+
+class ListingItem(BaseModel):
+    id: int
+    property_type: Optional[str] = None
+    neighborhood: Optional[str] = None
+    city: Optional[str] = "Addis Ababa"
+    bedrooms: Optional[int] = None
+    bathrooms: Optional[int] = None
+    furnishing_status: Optional[str] = None
+    asking_rent_etb: float
+    source: str
+    url: Optional[str] = None
+    listing_date: Optional[str] = None
+    image_url: Optional[str] = None
+
+
+class SearchResponse(BaseModel):
+    total: int
+    offset: int
+    limit: int
+    has_more: bool
+    applied_filters: dict[str, object] = Field(default_factory=dict)
+    results: list[ListingItem] = Field(default_factory=list)
+
+
+class PhotoResponse(BaseModel):
+    id: int
+    image_url: Optional[str] = None
+    source: str
+    url: Optional[str] = None

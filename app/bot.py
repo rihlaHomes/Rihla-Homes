@@ -11,13 +11,14 @@ import sys
 from typing import Optional
 
 from telegram.error import InvalidToken, TelegramError
-from telegram.ext import Application, CommandHandler, MessageHandler, filters
+from telegram.ext import Application, CallbackQueryHandler, CommandHandler, MessageHandler, filters
 
 from app.config import ConfigurationError, Settings
 from app.handlers import (
     about_command,
     error_handler,
     handle_advertisement,
+    handle_callback_query,
     handle_non_text,
     handle_unknown_command,
     help_command,
@@ -68,6 +69,7 @@ def build_application(
     application.add_handler(CommandHandler("start", start_command))
     application.add_handler(CommandHandler("help", help_command))
     application.add_handler(CommandHandler("about", about_command))
+    application.add_handler(CallbackQueryHandler(handle_callback_query))
     application.add_handler(MessageHandler(filters.COMMAND, handle_unknown_command))
     application.add_handler(
         MessageHandler(filters.TEXT & ~filters.COMMAND, handle_advertisement)

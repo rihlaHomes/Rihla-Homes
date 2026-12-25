@@ -5,7 +5,7 @@ from __future__ import annotations
 import html
 import re
 
-from app.models import AnalysisResult, Verdict
+from app.models import AnalysisResult, PropertyListing, SearchResults, Verdict
 
 TELEGRAM_MAX_MESSAGE_LENGTH = 4096
 
@@ -82,24 +82,112 @@ def build_welcome_message(*, is_mock: bool = False) -> str:
     """Build the /start welcome message."""
     lines = [
         "🏠 <b>Welcome to RentScope</b>",
-        "<i>Rental-market intelligence for Addis Ababa, Ethiopia</i>",
+        "<i>Rental Discovery &amp; Market Intelligence for Addis Ababa, Ethiopia</i>",
         "",
-        "Paste any residential rental advertisement and I will check how its "
-        "asking rent compares with comparable listings:",
-        "• 🟢 <b>Good Deal</b> — below typical market range",
-        "• 🟡 <b>Fair Price</b> — within typical market range",
-        "• 🔴 <b>Overpriced</b> — above typical market range",
-        "• ⚪ <b>Insufficient Data</b> — not enough comparable listings yet",
+        "RentScope helps you <b>discover real rental homes</b> across Addis Ababa and "
+        "<b>check whether an asking rent is reasonable</b> based on comparable listings.",
         "",
-        "<b>Try sending:</b>",
-        "<code>2-bedroom apartment in Bole, Addis Ababa. Monthly rent 25,000 ETB. "
-        "Two bathrooms, furnished.</code>",
+        "<b>Choose what you want to do below:</b>",
+        "• 🏠 <b>Find a Home</b> — step-by-step filter by neighborhood, budget &amp; bedrooms",
+        "• 🔍 <b>Search Rentals</b> — ask naturally (e.g., <i>apartments in Bole under 25,000 ETB</i>)",
+        "• 💰 <b>Analyze Rental Price</b> — paste any ad to check Good Deal / Fair Price / Overpriced",
+        "• ℹ️ <b>How It Works</b> — quick guide &amp; tips",
         "",
-        "Commands: /help · /about",
+        "<i>Tip: You can also paste any rental advert or search request directly at any time.</i>",
     ]
     if is_mock:
         lines.extend(["", _MOCK_BANNER])
     return "\n".join(lines)
+
+
+def build_how_it_works_message() -> str:
+    """Build the interactive How It Works explanation."""
+    return "\n".join(
+        [
+            "ℹ️ <b>How RentScope Works</b>",
+            "",
+            "1️⃣ <b>Discover Homes:</b> Tap <b>🏠 Find a Home</b> or type what you need "
+            "(e.g., <code>Show me all apartments in Bole under 50,000 ETB</code>). "
+            "RentScope searches all cleaned public listings and lets you browse every match.",
+            "",
+            "2️⃣ <b>Check Fair Rent:</b> Tap <b>💰 Analyze Rental Price</b> or paste any "
+            "rental advert in English, Amharic, or mixed text. We compare it against "
+            "comparable homes and return:",
+            "• 🟢 <b>Good Deal</b> — below the 25th percentile",
+            "• 🟡 <b>Fair Price</b> — inside the typical 25th–75th percentile range",
+            "• 🔴 <b>Overpriced</b> — above the 75th percentile",
+            "• ⚪ <b>Insufficient Data</b> — too few comparable listings to judge honestly",
+            "",
+            "3️⃣ <b>Verified Sources &amp; Privacy:</b> Listings come from public Ethiopian "
+            "rental sites and public Telegram channels with personal phone numbers removed.",
+        ]
+    )
+
+
+def build_analyze_prompt_message() -> str:
+    """Prompt the user to paste an advertisement for fair-price analysis."""
+    return "\n".join(
+        [
+            "💰 <b>Analyze a Rental Price</b>",
+            "",
+            "Paste any residential rental advertisement (English, Amharic, or mixed) "
+            "and I will check if the asking rent is fair.",
+            "",
+            "<b>Example:</b>",
+            "<code>2-bedroom apartment in Bole, Addis Ababa. Monthly rent 25,000 ETB. "
+            "Two bathrooms, furnished.</code>",
+        ]
+    )
+
+
+def build_search_prompt_message() -> str:
+    """Prompt the user to enter a natural-language rental search."""
+    return "\n".join(
+        [
+            "🔍 <b>Search Addis Ababa Rentals</b>",
+            "",
+            "Tell me what you are looking for in plain English or Amharic — or tap a "
+            "quick search below:",
+            "",
+            "<b>Examples:</b>",
+            "• <code>Show me all apartments in Bole under 25,000 ETB</code>",
+            "• <code>2 bedroom furnished apartment in Kazanchis</code>",
+            "• <code>ቦሌ 2 መኝታ ቤት 50,000 ብር በታች</code>",
+        ]
+    )
+
+
+def build_find_neighborhood_prompt() -> str:
+    return (
+        "🏠 <b>Find a Home — Step 1 of 3</b>\n\n"
+        "Which <b>neighborhood</b> in Addis Ababa are you looking in?"
+    )
+
+
+def build_find_budget_prompt(neighborhood: str | None) -> str:
+    area = _esc(neighborhood) if neighborhood else "All Addis Ababa"
+    return (
+        f"🏠 <b>Find a Home — Step 2 of 3</b>\n"
+        f"📍 Area: <b>{area}</b>\n\n"
+        "What is your <b>maximum monthly budget</b> (ETB)?"
+    )
+
+
+def build_find_bedrooms_prompt(neighborhood: str | None, max_rent: int | None) -> str:
+    area = _esc(neighborhood) if neighborhood else "All Addis Ababa"
+    budget_str = f"Under {max_rent:,} ETB" if max_rent else "Any budget"
+    return (
+        f"🏠 <b>Find a Home — Step 3 of 3</b>\n"
+        f"📍 Area: <b>{area}</b> · 💸 Budget: <b>{budget_str}</b>\n\n"
+        "How many <b>bedrooms</b> do you need?"
+    )
+
+
+def build_cancelled_message() -> str:
+    return (
+        "✖️ <b>Action cancelled</b>\n"
+        "Tap <b>🏠 Main Menu</b> below or send any rental message whenever you are ready."
+    )
 
 
 def build_help_message(*, is_mock: bool = False) -> str:
@@ -275,9 +363,23 @@ def build_analysis_message(
             sections.append("<b>Notes</b>\n" + "\n".join(warning_lines))
 
     if result.sources:
-        source_lines = [f"• {_esc(s.strip())}" for s in result.sources if s and s.strip()]
+        source_lines: list[str] = []
+        for s in result.sources[:5]:
+            raw_s = s.strip()
+            if not raw_s:
+                continue
+            url_match = re.search(r"\s*\((https?://[^)\s]+)\)\s*$", raw_s)
+            if url_match:
+                label = raw_s[: url_match.start()].strip()
+                url = url_match.group(1).strip()
+                safe_url = html.escape(url, quote=True)
+                source_lines.append(
+                    f'• {_esc(label)}\n  <a href="{safe_url}">🔗 View Original Listing</a>'
+                )
+            else:
+                source_lines.append(f"• {_esc(raw_s)}")
         if source_lines:
-            sections.append("<b>Sources</b>\n" + "\n".join(source_lines[:5]))
+            sections.append("<b>Sources</b>\n" + "\n".join(source_lines))
 
     if redacted_contact_info:
         sections.append(PRIVACY_REDACTION_NOTE)
@@ -294,3 +396,109 @@ def _ensure_telegram_length(text: str) -> str:
     limit = TELEGRAM_MAX_MESSAGE_LENGTH - len(suffix)
     plain = html.unescape(re.sub(r"<[^>]+>", "", text))
     return html.escape(plain[:limit].rstrip(), quote=False) + suffix
+
+
+_SOURCE_LABELS: dict[str, str] = {
+    "jiji_et": "Jiji Ethiopia",
+    "realethio": "RealEthio",
+    "tg_livingethio": "Telegram (@livingethio)",
+    "tg_kiray_bet": "Telegram (@kiray_bet)",
+    "tg_ermitheethiopia": "Telegram (@ermitheethiopia)",
+    "tg_addishome": "Telegram (@addishome)",
+    "tg_addis_property": "Telegram (@addis_property)",
+}
+
+
+def _friendly_source(source: str) -> str:
+    key = (source or "").strip().lower()
+    if key in _SOURCE_LABELS:
+        return _SOURCE_LABELS[key]
+    if key.startswith("tg_"):
+        return f"Telegram (@{key[3:]})"
+    return source.strip() or "Public listing"
+
+
+def _format_filter_summary(applied_filters: dict[str, object]) -> str:
+    parts: list[str] = []
+    if applied_filters.get("neighborhood"):
+        parts.append(f"📍 {_esc(str(applied_filters['neighborhood']))}")
+    if applied_filters.get("property_type"):
+        parts.append(f"🏠 {_esc(str(applied_filters['property_type']).title())}")
+    if applied_filters.get("bedrooms") is not None:
+        br = applied_filters["bedrooms"]
+        parts.append("🛏️ Studio" if br == 0 else f"🛏️ {br} BR")
+    elif applied_filters.get("min_bedrooms") is not None:
+        parts.append(f"🛏️ {applied_filters['min_bedrooms']}+ BR")
+    if applied_filters.get("furnishing_status"):
+        parts.append(f"🛋️ {_esc(str(applied_filters['furnishing_status']).title())}")
+    if applied_filters.get("min_rent") is not None:
+        parts.append(f"💰 From {int(float(str(applied_filters['min_rent']))):,} ETB")
+    if applied_filters.get("max_rent") is not None:
+        parts.append(f"💸 Under {int(float(str(applied_filters['max_rent']))):,} ETB")
+    return " · ".join(parts) if parts else "All Addis Ababa rentals"
+
+
+def build_no_matches_message(applied_filters: dict[str, object]) -> str:
+    """Clearly explain 0 search matches (distinct from Insufficient Data)."""
+    summary = _format_filter_summary(applied_filters)
+    return (
+        "🔍 <b>No matching properties found</b>\n"
+        f"<i>Filters: {summary}</i>\n\n"
+        "No listings in our current dataset matched all of those criteria. "
+        "Try increasing your budget, choosing <b>All Addis Ababa</b>, or removing the bedroom filter."
+    )
+
+
+def build_search_header_message(results: SearchResults) -> str:
+    """Summary banner shown above each page of matching properties."""
+    start_idx = results.offset + 1
+    end_idx = results.offset + len(results.results)
+    summary = _format_filter_summary(results.applied_filters)
+    label = "property" if results.total == 1 else "properties"
+    lines = [
+        f"🏠 <b>Found {results.total:,} matching {label}</b>",
+        f"<i>Filters: {summary}</i>",
+        f"Showing <b>{start_idx}–{end_idx}</b> of <b>{results.total:,}</b> · sorted lowest to highest rent",
+    ]
+    if results.is_mock:
+        lines.append(_MOCK_BANNER)
+    return "\n".join(lines)
+
+
+def build_property_card_message(
+    item: PropertyListing,
+    *,
+    index: int,
+    total: int,
+) -> str:
+    """Format one attractive property card with clickable original listing link below."""
+    prop_type = (item.property_type or "Rental Home").strip().title()
+    location = item.neighborhood or "Addis Ababa"
+    if item.city and item.city.lower() not in location.lower():
+        location = f"{location}, {item.city}"
+
+    lines = [
+        f"<b>{index}/{total} · 🏠 {_esc(prop_type)} in {_esc(location)}</b>",
+        f"💰 <b>{_format_money(item.asking_rent_etb, 'ETB')} / month</b>",
+    ]
+
+    details: list[str] = []
+    if item.bedrooms is not None:
+        details.append("Studio" if item.bedrooms == 0 else f"{item.bedrooms} BR")
+    if item.bathrooms is not None:
+        details.append(f"{item.bathrooms} Bath")
+    if item.furnishing_status:
+        details.append(_esc(item.furnishing_status.title()))
+    if details:
+        lines.append(" · ".join(details))
+
+    meta_parts = [f"Source: {_esc(_friendly_source(item.source))}"]
+    if item.listing_date:
+        meta_parts.append(_esc(str(item.listing_date)[:10]))
+    lines.append(f"<i>{' · '.join(meta_parts)}</i>")
+
+    if item.url and item.url.startswith(("http://", "https://")):
+        safe_url = html.escape(item.url.strip(), quote=True)
+        lines.append(f'<a href="{safe_url}">🔗 View Original Listing</a>')
+
+    return "\n".join(lines)

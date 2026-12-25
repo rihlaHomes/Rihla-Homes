@@ -188,3 +188,45 @@ def _format_sample_source(item: dict[str, Any]) -> str:
     if url:
         return f"{summary} ({url})"
     return summary
+
+
+class SourceLink(BaseModel):
+    """Structured source reference with optional clickable URL."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    label: str
+    url: Optional[str] = None
+
+
+class PropertyListing(BaseModel):
+    """A single real rental listing returned by /api/v1/listings/search."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    id: int
+    property_type: Optional[str] = None
+    neighborhood: Optional[str] = None
+    city: Optional[str] = "Addis Ababa"
+    bedrooms: Optional[int] = None
+    bathrooms: Optional[int] = None
+    furnishing_status: Optional[str] = None
+    asking_rent_etb: float
+    source: str = "unknown"
+    url: Optional[str] = None
+    listing_date: Optional[str] = None
+    image_url: Optional[str] = None
+
+
+class SearchResults(BaseModel):
+    """Paginated search results from /api/v1/listings/search."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    total: int
+    offset: int = 0
+    limit: int = 5
+    has_more: bool = False
+    applied_filters: dict[str, Any] = Field(default_factory=dict)
+    results: list[PropertyListing] = Field(default_factory=list)
+    is_mock: bool = False

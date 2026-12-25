@@ -26,6 +26,8 @@ from app.models import (
     AnalyzeRequest,
     ComparableStats,
     PropertyDetails,
+    PropertyListing,
+    SearchResults,
     Verdict,
 )
 
@@ -40,6 +42,26 @@ class RentAnalysisService(ABC):
     @abstractmethod
     async def analyze_advertisement(self, text: str) -> AnalysisResult:
         """Analyze a rental advertisement and return a structured result."""
+
+    async def search_listings(
+        self,
+        *,
+        neighborhood: Optional[str] = None,
+        property_type: Optional[str] = None,
+        bedrooms: Optional[int] = None,
+        min_bedrooms: Optional[int] = None,
+        max_rent: Optional[float] = None,
+        min_rent: Optional[float] = None,
+        query: Optional[str] = None,
+        offset: int = 0,
+        limit: int = 5,
+    ) -> SearchResults:
+        """Search matching rental listings with pagination."""
+        return SearchResults(total=0, offset=offset, limit=limit, has_more=False, results=[])
+
+    async def get_listing_photo(self, listing_id: int) -> Optional[str]:
+        """Return a real public photo URL for a listing, or None if unavailable."""
+        return None
 
     async def close(self) -> None:
         """Release underlying resources (no-op by default)."""
@@ -315,6 +337,77 @@ class RealRentAnalysisService(RentAnalysisService):
             raise InvalidBackendResponseError(
                 f"The backend response did not match the expected schema: {exc.errors()[0].get('msg', 'invalid field')}"
             ) from exc
+
+    async def search_listings(
+        self,
+        *,
+        neighborhood: Optional[str] = None,
+        property_type: Optional[str] = None,
+        bedrooms: Optional[int] = None,
+        min_bedrooms: Optional[int] = None,
+        max_rent: Optional[float] = None,
+        min_rent: Optional[float] = None,
+        query: Optional[str] = None,
+        offset: int = 0,
+        limit: int = 5,
+    ) -> SearchResults:
+        params: dict[str, object] = {"offset": offset, "limit": limit}
+        if neighborhood:
+            params["neighborhood"] = neighborhood
+        if property_type:
+            params["property_type"] = property_type
+        if bedrooms is not None:
+            params["bedrooms"] = bedrooms
+        if min_bedrooms is not None:
+            params["min_bedrooms"] = min_bedrooms
+        if max_rent is not None:
+            params["max_rent"] = max_rent
+        if min_rent is not None:
+            params["min_rent"] = min_rent
+        if query and query.strip():
+            params["query"] = query.strip()
+
+        try:
+            response = await self._client.get("/api/v1/listings/search", params=params)
+        except httpx.TimeoutException as exc:
+            raise BackendTimeoutError("The search request took too long to respond.") from exc
+        except httpx.RequestError as exc:
+            raise BackendUnavailableError(
+                "Could not connect to the RentScope search service."
+            ) from exc
+
+        if response.status_code >= 500:
+            raise BackendUnavailableError(
+                f"The search service returned server error HTTP {response.status_code}."
+            )
+        if response.status_code < 200 or response.status_code >= 300:
+            raise InvalidBackendResponseError(
+                f"Unexpected HTTP status {response.status_code} from search endpoint."
+            )
+
+        try:
+            data = response.json()
+            return SearchResults.model_validate(data)
+        except (ValueError, ValidationError) as exc:
+            raise InvalidBackendResponseError(
+                "The backend returned invalid search results."
+            ) from exc
+
+    async def get_listing_photo(self, listing_id: int) -> Optional[str]:
+        try:
+            response = await self._client.get(
+                f"/api/v1/listings/{listing_id}/photo",
+                timeout=httpx.Timeout(6.0),
+            )
+            if response.status_code != 200:
+                return None
+            data = response.json()
+            url = data.get("image_url") if isinstance(data, dict) else None
+            if isinstance(url, str) and url.startswith(("http://", "https://")):
+                return url
+            return None
+        except Exception:
+            return None
 
     async def close(self) -> None:
         if self._owns_client:

@@ -170,3 +170,58 @@ async def test_unknown_command_and_non_text() -> None:
     update_media, reply_media, _ = _make_update(None)
     await handle_non_text(update_media, _make_context())
     assert "send text" in reply_media.call_args.args[0].lower()
+
+
+async def test_start_includes_interactive_menu_buttons() -> None:
+    update, reply, _ = _make_update("/start")
+    await start_command(update, _make_context(use_mock_api=False))
+    markup = reply.call_args.kwargs.get("reply_markup")
+    assert markup is not None
+    labels = [btn.text for row in markup.inline_keyboard for btn in row]
+    assert "🏠 Find a Home" in labels
+    assert "🔍 Search Rentals" in labels
+    assert "💰 Analyze Rental Price" in labels
+    assert "ℹ️ How It Works" in labels
+
+
+async def test_callback_wizard_navigation_flow() -> None:
+    from app.handlers import handle_callback_query
+
+    msg = SimpleNamespace(edit_text=AsyncMock(), reply_text=AsyncMock())
+    ctx = _make_context(use_mock_api=False)
+    ctx.user_data = {}
+
+    async def fire(data: str) -> None:
+        query = SimpleNamespace(data=data, answer=AsyncMock(), message=msg)
+        await handle_callback_query(SimpleNamespace(callback_query=query), ctx)
+
+    await fire("menu:find")
+    assert "Step 1 of 3" in msg.edit_text.call_args.args[0]
+
+    await fire("find:nb:Bole")
+    assert "Step 2 of 3" in msg.edit_text.call_args.args[0]
+
+    await fire("find:budget:25000")
+    assert "Step 3 of 3" in msg.edit_text.call_args.args[0]
+
+    await fire("find:br:2")
+    summary = msg.edit_text.call_args.args[0]
+    assert "Bole" in summary
+    assert "25,000 ETB" in summary
+
+    await fire("nav:cancel")
+    assert "Action cancelled" in msg.edit_text.call_args.args[0]
+
+
+def test_is_search_intent_detects_en_and_amharic_queries() -> None:
+    from app.handlers import is_search_intent
+
+    assert is_search_intent("Show me all apartments in Bole under 25,000 ETB") is True
+    assert is_search_intent("Find 2BR homes in Kazanchis") is True
+    assert is_search_intent("ቦሌ ቤት ፈልግ") is True
+    assert (
+        is_search_intent(
+            "2-bedroom apartment in Bole, Addis Ababa. Monthly rent 25,000 ETB."
+        )
+        is False
+    )

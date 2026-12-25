@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>RentScope — Addis Ababa Rental Intelligence</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root {
+      --bg: var(--tg-theme-bg-color, #f4f6f9);
+      --card: var(--tg-theme-secondary-bg-color, #ffffff);
+      --text: var(--tg-theme-text-color, #111827);
+      --muted: var(--tg-theme-hint-color, #6b7280);
+      --primary: var(--tg-theme-button-color, #0f766e);
+      --primary-text: var(--tg-theme-button-text-color, #ffffff);
+      --border: rgba(17, 24, 39, 0.1);
+      --good: #15803d;
+      --fair: #b45309;
+      --over: #b91c1c;
+      --insuff: #475569;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding-bottom: 72px;
+    }
+    header {
+      background: linear-gradient(135deg, #0f766e, #115e59);
+      color: #fff;
+      padding: 18px 16px 14px;
+    }
+    header h1 { margin: 0; font-size: 20px; display: flex; align-items: center; gap: 8px; }
+    header p { margin: 4px 0 0; font-size: 13px; opacity: 0.9; }
+    .stats-bar { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+    .pill {
+      background: rgba(255,255,255,0.18);
+      padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    }
+    .container { max-width: 760px; margin: 0 auto; padding: 12px; }
+    .tabs {
+      position: fixed; bottom: 0; left: 0; right: 0;
+      display: flex; background: var(--card); border-top: 1px solid var(--border);
+      z-index: 20;
+    }
+    .tab-btn {
+      flex: 1; border: none; background: transparent; color: var(--muted);
+      padding: 10px 6px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .tab-btn.active { color: var(--primary); border-top: 2px solid var(--primary); }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 14px; padding: 12px; margin-bottom: 12px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+    }
+    .filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .filters .full { grid-column: 1 / -1; }
+    input, select, textarea {
+      width: 100%; padding: 10px 12px; border-radius: 10px;
+      border: 1px solid var(--border); background: var(--bg); color: var(--text);
+      font-size: 14px;
+    }
+    textarea { min-height: 110px; resize: vertical; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      width: 100%; border: none; border-radius: 10px; padding: 11px 14px;
+      background: var(--primary); color: var(--primary-text);
+      font-size: 14px; font-weight: 600; cursor: pointer; text-decoration: none;
+    }
+    .btn.secondary {
+      background: transparent; color: var(--primary); border: 1px solid var(--primary);
+    }
+    .listing-card { overflow: hidden; padding: 0; }
+    .listing-photo {
+      width: 100%; height: 180px; object-fit: cover; display: block;
+      background: #e5e7eb;
+    }
+    .listing-body { padding: 12px; }
+    .listing-title { font-size: 15px; font-weight: 700; margin: 0 0 4px; }
+    .listing-price { font-size: 17px; font-weight: 800; color: var(--primary); margin: 0 0 6px; }
+    .meta { font-size: 12px; color: var(--muted); margin: 2px 0; }
+    .actions { display: flex; gap: 8px; margin-top: 10px; }
+    .badge {
+      display: inline-block; padding: 4px 10px; border-radius: 999px;
+      color: #fff; font-size: 12px; font-weight: 700;
+    }
+    .badge.good { background: var(--good); }
+    .badge.fair { background: var(--fair); }
+    .badge.over { background: var(--over); }
+    .badge.insuff { background: var(--insuff); }
+    .range-bar {
+      position: relative; height: 12px; border-radius: 999px;
+      background: linear-gradient(90deg, #bbf7d0, #fde68a 50%, #fecaca);
+      margin: 18px 0 8px;
+    }
+    .range-marker {
+      position: absolute; top: -4px; width: 4px; height: 20px;
+      background: #111827; border-radius: 2px; transform: translateX(-50%);
+    }
+    .range-labels { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+    .empty { text-align: center; padding: 28px 14px; color: var(--muted); }
+    .count-row { display: flex; justify-content: space-between; align-items: center; margin: 8px 2px 10px; font-size: 13px; color: var(--muted); }
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.55);
+      display: none; align-items: flex-end; justify-content: center; z-index: 50;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: var(--card); color: var(--text); width: 100%; max-width: 760px;
+      border-radius: 18px 18px 0 0; padding: 16px; max-height: 85vh; overflow-y: auto;
+    }
+    .src-item { padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+    .src-item a { color: var(--primary); font-weight: 600; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🏠 RentScope</h1>
+    <p>Addis Ababa Rental Discovery &amp; Fair-Price Intelligence</p>
+    <div class="stats-bar" id="statsBar">
+      <span class="pill">Loading market data...</span>
+    </div>
+  </header>
+
+  <main class="container">
+    <section id="tab-explore" class="panel active">
+      <div class="card">
+        <div class="filters">
+          <input id="fQuery" class="full" type="text" placeholder="Search naturally (e.g. apartments in Bole under 50,000 ETB)" />
+          <select id="fNeighborhood"><option value="">All Neighborhoods</option></select>
+          <select id="fType">
+            <option value="">All Types</option>
+            <option value="apartment">Apartment</option>
+            <option value="condominium">Condominium</option>
+            <option value="house">House</option>
+            <option value="villa">Villa</option>
+            <option value="studio">Studio</option>
+          </select>
+          <select id="fBedrooms">
+            <option value="">Any Bedrooms</option>
+            <option value="0">Studio (0)</option>
+            <option value="1">1 Bedroom</option>
+            <option value="2">2 Bedrooms</option>
+            <option value="3+">3+ Bedrooms</option>
+          </select>
+          <input id="fMaxRent" type="number" placeholder="Max Rent (ETB)" />
+          <button class="btn full" id="btnSearch">🔍 Search All Matching Homes</button>
+        </div>
+      </div>
+
+      <div class="count-row">
+        <span id="searchSummary">Showing all available listings</span>
+        <button id="btnReset" style="border:none;background:none;color:var(--primary);font-weight:600;cursor:pointer;">Reset</button>
+      </div>
+
+      <div id="resultsList"></div>
+      <button class="btn secondary" id="btnShowMore" style="display:none;margin-bottom:16px;">📄 Show More</button>
+    </section>
+
+    <section id="tab-analyze" class="panel">
+      <div class="card">
+        <h3 style="margin:0 0 8px;">💰 Check Whether a Rent Is Fair</h3>
+        <textarea id="adInput" placeholder="Paste any rental ad in English, Amharic, or mixed...&#10;&#10;Example: 2-bedroom apartment in Bole, Addis Ababa. Monthly rent 90,000 ETB. Two bathrooms, furnished."></textarea>
+        <button class="btn" id="btnAnalyze" style="margin-top:10px;">Analyze Rental Price</button>
+      </div>
+      <div id="analyzeResult"></div>
+    </section>
+
+    <section id="tab-deals" class="panel">
+      <div class="card" style="padding:10px 12px;">
+        <strong>🔥 Top Underpriced Deals</strong>
+        <div class="meta">Listings priced at least 15% below their comparable market median</div>
+      </div>
+      <div id="dealsList"></div>
+    </section>
+  </main>
+
+  <nav class="tabs">
+    <button class="tab-btn active" data-tab="explore">🏠 Explore</button>
+    <button class="tab-btn" data-tab="analyze">💰 Price Check</button>
+    <button class="tab-btn" data-tab="deals">🔥 Deals</button>
+  </nav>
+
+  <div class="modal-backdrop" id="detailModal">
+    <div class="modal" id="detailBody"></div>
+  </div>
+
+  <script>
+    const tg = window.Telegram?.WebApp;
+    if (tg) { tg.ready(); tg.expand(); }
+
+    const PAGE_SIZE = 12;
+    let currentOffset = 0;
+    let currentTotal = 0;
+    const photoCache = new Map();
+
+    const SOURCE_NAMES = {
+      jiji_et: "Jiji Ethiopia",
+      realethio: "RealEthio",
+      tg_livingethio: "Telegram (@livingethio)",
+      tg_kiray_bet: "Telegram (@kiray_bet)",
+      tg_ermitheethiopia: "Telegram (@ermitheethiopia)",
+      tg_addishome: "Telegram (@addishome)",
+      tg_addis_property: "Telegram (@addis_property)",
+    };
+
+    const fmtMoney = (n) => Number(n || 0).toLocaleString("en-US") + " ETB";
+    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+    const friendlySource = (s) => SOURCE_NAMES[s] || (s?.startsWith("tg_") ? `Telegram (@${s.slice(3)})` : (s || "Public listing"));
+
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+        document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
+        btn.classList.add("active");
+        document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
+        if (btn.dataset.tab === "deals" && !document.getElementById("dealsList").innerHTML.trim()) {
+          loadDeals();
+        }
+      });
+    });
+
+    async function loadStats() {
+      try {
+        const res = await fetch("/api/v1/listings/stats");
+        const data = await res.json();
+        const srcCount = Object.keys(data.sources || {}).length;
+        document.getElementById("statsBar").innerHTML = `
+          <span class="pill">${data.total_listings.toLocaleString()} public listings</span>
+          <span class="pill">${srcCount} verified sources</span>
+          <span class="pill">Addis Ababa</span>`;
+        const sel = document.getElementById("fNeighborhood");
+        (data.neighborhoods || []).forEach(nb => {
+          const opt = document.createElement("option");
+          opt.value = nb.neighborhood;
+          opt.textContent = `${nb.neighborhood} (${nb.sample_count})`;
+          sel.appendChild(opt);
+        });
+      } catch {
+        document.getElementById("statsBar").innerHTML = `<span class="pill">Offline — check API</span>`;
+      }
+    }
+
+    async function fetchPhoto(listingId, imgEl) {
+      if (photoCache.has(listingId)) {
+        const url = photoCache.get(listingId);
+        if (url) { imgEl.src = url; imgEl.style.display = "block"; }
+        return;
+      }
+      try {
+        const res = await fetch(`/api/v1/listings/${listingId}/photo`);
+        if (!res.ok) return;
+        const data = await res.json();
+        photoCache.set(listingId, data.image_url || null);
+        if (data.image_url) {
+          imgEl.src = data.image_url;
+          imgEl.style.display = "block";
+        }
+      } catch {
+        photoCache.set(listingId, null);
+      }
+    }
+
+    function renderCard(item) {
+      const card = document.createElement("div");
+      card.className = "card listing-card";
+      const title = `${item.property_type ? item.property_type.charAt(0).toUpperCase() + item.property_type.slice(1) : "Rental Home"} in ${item.neighborhood || "Addis Ababa"}`;
+      const specs = [];
+      if (item.bedrooms !== null && item.bedrooms !== undefined) specs.push(item.bedrooms === 0 ? "Studio" : `${item.bedrooms} BR`);
+      if (item.bathrooms !== null && item.bathrooms !== undefined) specs.push(`${item.bathrooms} Bath`);
+      if (item.furnishing_status) specs.push(item.furnishing_status);
+      const dateStr = item.listing_date ? String(item.listing_date).slice(0, 10) : "";
+
+      card.innerHTML = `
+        <img class="listing-photo" alt="${esc(title)}" style="display:none;" loading="lazy" />
+        <div class="listing-body">
+          <div class="listing-title">${esc(title)}</div>
+          <div class="listing-price">${fmtMoney(item.asking_rent_etb)} / month</div>
+          ${specs.length ? `<div class="meta">${esc(specs.join(" · "))}</div>` : ""}
+          <div class="meta">Source: ${esc(friendlySource(item.source))}${dateStr ? " · " + esc(dateStr) : ""}</div>
+          <div class="actions">
+            <button class="btn secondary" data-detail="${item.id}" style="flex:1;">Details</button>
+            ${item.url ? `<a class="btn" href="${esc(item.url)}" target="_blank" rel="noopener" style="flex:1.4;">🔗 View Original Listing</a>` : ""}
+          </div>
+        </div>
+      `;
+      const img = card.querySelector("img");
+      img.onerror = () => { img.style.display = "none"; };
+      fetchPhoto(item.id, img);
+      card.querySelector("[data-detail]").addEventListener("click", () => openDetail(item));
+      return card;
+    }
+
+    function openDetail(item) {
+      const modal = document.getElementById("detailModal");
+      const body = document.getElementById("detailBody");
+      const photo = photoCache.get(item.id);
+      body.innerHTML = `
+        ${photo ? `<img src="${esc(photo)}" class="listing-photo" style="border-radius:12px;margin-bottom:12px;" />` : ""}
+        <h3 style="margin:0 0 6px;">${esc((item.property_type || "Rental Home"))} in ${esc(item.neighborhood || "Addis Ababa")}</h3>
+        <div class="listing-price">${fmtMoney(item.asking_rent_etb)} / month</div>
+        <div class="meta">City: ${esc(item.city || "Addis Ababa")}</div>
+        ${item.bedrooms !== null && item.bedrooms !== undefined ? `<div class="meta">Bedrooms: ${item.bedrooms === 0 ? "Studio" : item.bedrooms}</div>` : ""}
+        ${item.bathrooms !== null && item.bathrooms !== undefined ? `<div class="meta">Bathrooms: ${item.bathrooms}</div>` : ""}
+        ${item.furnishing_status ? `<div class="meta">Furnishing: ${esc(item.furnishing_status)}</div>` : ""}
+        <div class="meta">Source: ${esc(friendlySource(item.source))}</div>
+        ${item.listing_date ? `<div class="meta">Posted: ${esc(String(item.listing_date).slice(0, 10))}</div>` : ""}
+        <div class="actions" style="margin-top:14px;">
+          ${item.url ? `<a class="btn" href="${esc(item.url)}" target="_blank" rel="noopener">🔗 View Original Listing</a>` : ""}
+          <button class="btn secondary" id="closeModal">Close</button>
+        </div>
+      `;
+      modal.classList.add("open");
+      document.getElementById("closeModal").addEventListener("click", () => modal.classList.remove("open"));
+    }
+    document.getElementById("detailModal").addEventListener("click", (e) => {
+      if (e.target.id === "detailModal") e.currentTarget.classList.remove("open");
+    });
+
+    async function runSearch(reset = true) {
+      const list = document.getElementById("resultsList");
+      const moreBtn = document.getElementById("btnShowMore");
+      if (reset) {
+        currentOffset = 0;
+        list.innerHTML = `<div class="empty">Searching all matching homes...</div>`;
+      }
+      const params = new URLSearchParams({ offset: String(currentOffset), limit: String(PAGE_SIZE) });
+      const q = document.getElementById("fQuery").value.trim();
+      const nb = document.getElementById("fNeighborhood").value;
+      const type = document.getElementById("fType").value;
+      const br = document.getElementById("fBedrooms").value;
+      const maxRent = document.getElementById("fMaxRent").value.trim();
+      if (q) params.set("query", q);
+      if (nb) params.set("neighborhood", nb);
+      if (type) params.set("property_type", type);
+      if (br === "3+") params.set("min_bedrooms", "3");
+      else if (br !== "") params.set("bedrooms", br);
+      if (maxRent) params.set("max_rent", maxRent);
+
+      try {
+        const res = await fetch("/api/v1/listings/search?" + params.toString());
+        const data = await res.json();
+        currentTotal = data.total;
+        if (reset) list.innerHTML = "";
+        if (!data.results.length && reset) {
+          document.getElementById("searchSummary").textContent = "0 matching properties";
+          list.innerHTML = `<div class="card empty">🔍 <b>No matching properties found.</b><br/>Try increasing your budget or choosing All Neighborhoods.</div>`;
+          moreBtn.style.display = "none";
+          return;
+        }
+        data.results.forEach(item => list.appendChild(renderCard(item)));
+        currentOffset += data.results.length;
+        document.getElementById("searchSummary").textContent = `Showing ${currentOffset.toLocaleString()} of ${currentTotal.toLocaleString()} matching properties`;
+        if (data.has_more) {
+          const remaining = currentTotal - currentOffset;
+          moreBtn.textContent = `📄 Show More (${remaining.toLocaleString()} remaining)`;
+          moreBtn.style.display = "flex";
+        } else {
+          moreBtn.style.display = "none";
+        }
+      } catch {
+        list.innerHTML = `<div class="card empty">🔌 Could not reach the RentScope backend.</div>`;
+        moreBtn.style.display = "none";
+      }
+    }
+
+    async function runAnalyze() {
+      const box = document.getElementById("analyzeResult");
+      const text = document.getElementById("adInput").value.trim();
+      if (!text) {
+        box.innerHTML = `<div class="card empty">Please paste a rental advertisement first.</div>`;
+        return;
+      }
+      box.innerHTML = `<div class="card empty">⏳ Analyzing comparable listings...</div>`;
+      try {
+        const res = await fetch("/api/v1/analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ raw_text: text }),
+        });
+        const d = await res.json();
+        const vClass = d.verdict === "Good Deal" ? "good" : d.verdict === "Fair Price" ? "fair" : d.verdict === "Overpriced" ? "over" : "insuff";
+        const ask = d.extracted?.asking_rent_etb;
+        const p25 = d.stats?.p25_etb;
+        const med = d.stats?.median_etb;
+        const p75 = d.stats?.p75_etb;
+        let rangeHtml = "";
+        if (ask && p25 && p75 && p75 > p25) {
+          const span = p75 - p25;
+          const pct = Math.max(0, Math.min(100, ((ask - (p25 - span * 0.5)) / (span * 2)) * 100));
+          rangeHtml = `
+            <div class="range-bar"><div class="range-marker" style="left:${pct}%;"></div></div>
+            <div class="range-labels"><span>P25: ${fmtMoney(p25)}</span><span>Median: ${fmtMoney(med)}</span><span>P75: ${fmtMoney(p75)}</span></div>
+          `;
+        }
+        const sourcesHtml = (d.sources || []).map(s => `
+          <div class="src-item">
+            <b>${esc(friendlySource(s.source))}</b> — ${fmtMoney(s.rent_etb)}
+            ${s.url ? `<div><a href="${esc(s.url)}" target="_blank" rel="noopener">🔗 View Original Listing</a></div>` : ""}
+          </div>`).join("");
+
+        box.innerHTML = `
+          <div class="card">
+            <span class="badge ${vClass}">${esc(d.verdict)}</span>
+            <p style="margin:10px 0 6px;">${esc(d.explanation)}</p>
+            ${rangeHtml}
+            <div class="meta" style="margin-top:8px;">Comparable listings: <b>${d.stats?.sample_count ?? 0}</b> · Confidence: <b>${esc(d.stats?.confidence || "low")}</b></div>
+            ${sourcesHtml ? `<h4 style="margin:12px 0 4px;">Sources</h4>${sourcesHtml}` : ""}
+          </div>
+        `;
+      } catch {
+        box.innerHTML = `<div class="card empty">🔌 Analysis failed. Make sure the backend is running.</div>`;
+      }
+    }
+
+    async function loadDeals() {
+      const box = document.getElementById("dealsList");
+      box.innerHTML = `<div class="empty">Loading top deals...</div>`;
+      try {
+        const res = await fetch("/api/v1/deals?limit=10");
+        const deals = await res.json();
+        if (!deals.length) {
+          box.innerHTML = `<div class="card empty">No deals found yet.</div>`;
+          return;
+        }
+        box.innerHTML = deals.map(d => `
+          <div class="card">
+            <span class="badge good">-${d.discount_percent}% below median</span>
+            <div class="listing-title" style="margin-top:6px;">${esc(d.property_type || "Rental Home")} in ${esc(d.neighborhood || "Addis Ababa")}${d.bedrooms !== null && d.bedrooms !== undefined ? ` · ${d.bedrooms} BR` : ""}</div>
+            <div class="listing-price">${fmtMoney(d.asking_rent_etb)} / mo</div>
+            <div class="meta">Market median: ${fmtMoney(d.market_median_etb)} · ${esc(friendlySource(d.source))}</div>
+            ${d.url ? `<div class="actions"><a class="btn" href="${esc(d.url)}" target="_blank" rel="noopener">🔗 View Original Listing</a></div>` : ""}
+          </div>`).join("");
+      } catch {
+        box.innerHTML = `<div class="card empty">Could not load deals.</div>`;
+      }
+    }
+
+    document.getElementById("btnSearch").addEventListener("click", () => runSearch(true));
+    document.getElementById("btnShowMore").addEventListener("click", () => runSearch(false));
+    document.getElementById("btnAnalyze").addEventListener("click", runAnalyze);
+    document.getElementById("btnReset").addEventListener("click", () => {
+      document.getElementById("fQuery").value = "";
+      document.getElementById("fNeighborhood").value = "";
+      document.getElementById("fType").value = "";
+      document.getElementById("fBedrooms").value = "";
+      document.getElementById("fMaxRent").value = "";
+      runSearch(true);
+    });
+
+    loadStats();
+    runSearch(true);
+  </script>
+</body>
+</html>
