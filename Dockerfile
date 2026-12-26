@@ -9,6 +9,7 @@ RUN pip install --no-cache-dir -r api/requirements.txt -r extract/requirements.t
 COPY api ./api
 COPY extract ./extract
 COPY data ./data
+COPY webapp ./webapp
 
 RUN python -m api.load_data data/clean/listings_clean.csv
 

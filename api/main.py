@@ -286,6 +286,7 @@ def listing_photo(listing_id: int) -> PhotoResponse:
 _WEBAPP_INDEX = Path(__file__).resolve().parent.parent / "webapp" / "index.html"
 
 
+@app.get("/", include_in_schema=False)
 @app.get("/miniapp", include_in_schema=False)
 def miniapp() -> FileResponse:
     """Serve the RentScope Telegram Mini App / mobile web dashboard."""
